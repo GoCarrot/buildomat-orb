@@ -104,9 +104,9 @@ AssumeWorkspaceRole() {
   export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 }
 
-# Splits a DEPLOYMENTS line into app, environment, number, region and name.
+# Splits a DEPLOYMENTS line into address, app, environment, number, region and name.
 ReadDeployment() {
-  local address arn
+  local arn
   IFS=$'\t' read -r address arn app environment number <<<"$1"
   region=$(echo "${arn}" | cut -d: -f4)
   name="${address} (application ${app}, environment ${environment}, deployment ${number}, ${region})"
@@ -115,8 +115,8 @@ ReadDeployment() {
 # Prints a line for every answer, which also keeps CircleCI from killing the
 # step for being quiet.
 WaitForDeployments() {
-  local pending=() waiting line app environment number region name state
-  local rolled_back=0 failed_rounds=0 round_failed start=${SECONDS}
+  local pending=() waiting line address app environment number region name state
+  local rolled_back=() unsettled=0 failed_rounds=0 round_failed start=${SECONDS}
 
   while IFS= read -r line; do
     pending+=("${line}")
@@ -140,7 +140,7 @@ WaitForDeployments() {
           ;;
         ROLLING_BACK | ROLLED_BACK | REVERTED)
           echo "[FAIL] ${name}: ${state}"
-          rolled_back=1
+          rolled_back+=("${address}")
           ;;
         *)
           echo "[WAIT] ${name}: ${state}"
@@ -158,7 +158,8 @@ WaitForDeployments() {
     if [[ ${failed_rounds} -ge 3 ]]; then
       echo "[FAIL] get-deployment failed 3 times in a row, the state of these deployments is unknown:"
       printf '%s\n' "${pending[@]}" | cut -f1
-      exit 1
+      unsettled=1
+      break
     fi
 
     if [[ $((SECONDS - start)) -ge ${I_TIMEOUT_SECONDS} ]]; then
@@ -166,14 +167,21 @@ WaitForDeployments() {
         ReadDeployment "${line}"
         echo "[FAIL] ${name}: not settled after ${I_TIMEOUT_SECONDS}s"
       done
-      exit 1
+      unsettled=1
+      break
     fi
 
     sleep "${I_POLL_SECONDS}"
   done
 
-  if [[ ${rolled_back} -ne 0 ]]; then
-    echo "AppConfig rolled back config from this apply, see [FAIL] above"
+  if [[ ${#rolled_back[@]} -ne 0 ]]; then
+    # The provider keeps a rolled-back deployment in state, so a later plan is clean.
+    echo "AppConfig rolled these back. Terraform won't redeploy them unless the next plan or apply has:"
+    printf " -replace='%s'\n" "${rolled_back[@]}"
+    exit 1
+  fi
+
+  if [[ ${unsettled} -ne 0 ]]; then
     exit 1
   fi
 }

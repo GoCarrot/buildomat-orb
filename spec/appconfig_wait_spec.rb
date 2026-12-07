@@ -134,6 +134,7 @@ RSpec.describe 'appconfig_wait.sh (behavioral)' do
       stdout, _, status = run_step
       expect(status).not_to be_success
       expect(stdout).to include("[FAIL] #{web} (application app1234, environment env5678, deployment 62, us-west-2): #{state}")
+      expect(stdout).to include("-replace='#{web}'")
     end
   end
 

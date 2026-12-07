@@ -6,7 +6,8 @@ ENHANCEMENTS:
   it started and fails if one ends up `ROLLING_BACK`, `ROLLED_BACK` or `REVERTED`, or is still not
   `COMPLETE` after 30 minutes. A job that deploys config now takes at least the deployment
   strategy's rollout and bake time (10 minutes on `AppConfig.AllAtOnce`). Applies that start no
-  deployment don't wait. The deployments are read with the workspace's `admin` role.
+  deployment don't wait. The deployments are read with the workspace's `admin` role. On a rollback
+  it prints a `-replace` argument for each one, since terraform won't redeploy them by itself.
 
 ## 0.1.19
 
