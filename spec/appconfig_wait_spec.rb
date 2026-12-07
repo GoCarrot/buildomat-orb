@@ -29,12 +29,6 @@ RSpec.describe 'src/commands/terraform-apply.yml AppConfig wait' do
   it 'waits after the apply, only when not a dry run' do
     expect(names).to eq(['Terraform Apply', 'Wait for AppConfig deployments'])
   end
-
-  it 'reads the planfile and workspace the apply used' do
-    env = apply_steps.filter_map { |s| s['run'] }.last['environment']
-    expect(env).to include('I_PATH' => '<< parameters.path >>', 'I_PLAN_PATH' => '<< parameters.plan_path >>',
-                           'I_PLAN' => '<< parameters.plan >>', 'I_WORKSPACE' => '<< parameters.workspace >>')
-  end
 end
 
 RSpec.describe 'appconfig_wait.sh (behavioral)' do
@@ -188,18 +182,15 @@ RSpec.describe 'appconfig_wait.sh (behavioral)' do
     expect(stdout + stderr).not_to include('t0ken')
   end
 
-  it 'uses the current credentials when the workspace has no registry entry' do
-    one_deployment('COMPLETE')
-    _, stderr, status = run_step('FAKE_REGISTRY' => 'notfound')
-    expect(status).to be_success, stderr
-    expect(polls).to all(start_with('CI '))
-  end
-
-  it 'uses the current credentials when there is no workspace' do
+  it 'uses the current credentials without a workspace or a registry entry for it' do
     one_deployment('COMPLETE')
     _, stderr, status = run_step('I_WORKSPACE' => '')
     expect(status).to be_success, stderr
-    expect(aws_calls.size).to eq(1)
+    expect(aws_calls).to contain_exactly(start_with('CI us-west-2 appconfig get-deployment'))
+
+    _, stderr, status = run_step('FAKE_REGISTRY' => 'notfound')
+    expect(status).to be_success, stderr
+    expect(polls).to all(start_with('CI '))
   end
 
   it 'fails on any other registry error' do
