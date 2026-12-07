@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-description: "Run `terraform apply`."
+description: >
+  Run `terraform apply`, then wait for any AppConfig deployments it started. Fails if one rolls
+  back, so the step takes at least the deployment strategy's rollout and bake time.
 
 parameters:
   path:
@@ -97,6 +99,17 @@ steps:
               ~/terraform/terraform -chdir="$module_path" apply -no-color << parameters.plan_path >>/<< parameters.plan >> | tee << parameters.out_log >>
         - store_artifacts:
             path: << parameters.out_log >>
+        - run:
+            name: Wait for AppConfig deployments
+            environment:
+              I_PATH: << parameters.path >>
+              I_PLAN_PATH: << parameters.plan_path >>
+              I_PLAN: << parameters.plan >>
+              I_WORKSPACE: << parameters.workspace >>
+              I_POLL_SECONDS: "15"
+              # thezoo's linear rollout takes 20 minutes with its bake.
+              I_TIMEOUT_SECONDS: "1800"
+            command: << include(scripts/appconfig_wait.sh) >>
         - when:
             condition: << parameters.use_circle_workspace >>
             steps:

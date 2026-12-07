@@ -55,7 +55,8 @@ The generated `continue.yml` contains three conditional workflows:
 - **`apply-and-build`** - When `run-apply: true` (terraform has changes):
   - Sends Slack notification for approval
   - Waits for manual approval
-  - Runs `terraform apply`
+  - Runs `terraform apply`, then waits for any AppConfig deployments it started (rollout plus bake) and fails if one
+    rolls back
   - Builds AMIs with Packer
   - Deploys services
 

@@ -1,3 +1,13 @@
+## 0.1.20
+
+ENHANCEMENTS:
+
+* `terraform-apply` command (and job): after the apply, waits for every `aws_appconfig_deployment`
+  it started and fails if one ends up `ROLLING_BACK`, `ROLLED_BACK` or `REVERTED`, or is still not
+  `COMPLETE` after 30 minutes. A job that deploys config now takes at least the deployment
+  strategy's rollout and bake time (10 minutes on `AppConfig.AllAtOnce`). Applies that start no
+  deployment don't wait. The deployments are read with the workspace's `admin` role.
+
 ## 0.1.19
 
 MAINTENANCE:
