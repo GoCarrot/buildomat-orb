@@ -1,3 +1,18 @@
+## 0.1.20
+
+FEATURES:
+
+* `packer-build` command (and job): when every failed build hit AWS `InsufficientInstanceCapacity`, the step
+  reruns just those builds in another zone, up to 3 times. Packer picks a zone once, at random, so a
+  capacity error never moved zones. Any other failure still fails on the first try. Each rerun
+  sets `PKR_VAR_availability_zone` to a comma separated list of the zones AWS's error says have capacity (plus
+  earlier failures, minus the zone that just failed). It only takes effect once the template declares
+  `variable "availability_zone"` (default `"*"`) and uses it in its `subnet_filter`:
+  `"availability-zone" = var.availability_zone`. A template that doesn't declare it gets a rerun anyway,
+  with the zone left to packer's random pick (maybe the same zone). When it gives up, the step prints the
+  capacity error again. A rerun repeats the base-image lookup, so a base published in between can leave
+  the rerun arch on a newer base than the other.
+
 ## 0.1.19
 
 MAINTENANCE:
