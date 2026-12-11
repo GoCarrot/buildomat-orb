@@ -48,13 +48,15 @@ SetupEnv() {
   echo "I_PACKER_LOG"="${I_PACKER_LOG}"
 }
 
-PackerBuild() {
-  mkdir -p "${I_OUT_PATH}"
+# Reruns in another zone, at most this many times, when AWS has no capacity.
+MAX_ZONE_RERUNS=3
 
-  local build_args=(-color=false -timestamp-ui)
+# Sets build_args for `packer build`. $1 overrides I_ONLY (a rerun builds only what failed).
+BuildArgs() {
+  build_args=(-color=false -timestamp-ui)
 
-  if [[ -n "${I_ONLY}" ]]; then
-    build_args+=("-only=${I_ONLY}")
+  if [[ -n "$1" ]]; then
+    build_args+=("-only=$1")
   fi
 
   if [[ -n "${I_EXCEPT}" ]]; then
@@ -69,13 +71,139 @@ PackerBuild() {
       build_args+=(-var "${var}")
     done
   fi
+}
+
+# Runs packer with build_args, teeing to the build log and to the run log $2. $1 is the
+# comma separated zones a rerun may use, empty for the first run. Returns packer's exit code.
+RunPacker() {
+  local zone_csv="$1" run_log="$2"
+  local envs=("PACKER_LOG=${I_PACKER_LOG}")
 
   # CircleCI doesn't render the args into the log for a script step; print them.
   printf 'packer build'
   printf ' %q' "${build_args[@]}" "${I_PATH}"
   printf '\n'
 
-  PACKER_LOG="${I_PACKER_LOG}" ~/packer/packer build "${build_args[@]}" "${I_PATH}" | tee "${I_OUT_PATH}/${I_OUT_LOG}"
+  if [[ -n "${zone_csv}" ]]; then
+    envs+=("PKR_VAR_availability_zone=${zone_csv}")
+    echo "PKR_VAR_availability_zone=${zone_csv}"
+  fi
+
+  env "${envs[@]}" ~/packer/packer build "${build_args[@]}" "${I_PATH}" | tee -a "${I_OUT_PATH}/${I_OUT_LOG}" "${run_log}"
+  return "${PIPESTATUS[0]}"
+}
+
+# Prints each AWS zone name (us-east-1b) found in $1, one per line.
+ExtractZones() {
+  local rest="$1"
+  while [[ "${rest}" =~ ([a-z]{2}-[a-z]+-[0-9][a-z]) ]]; do
+    printf '%s\n' "${BASH_REMATCH[1]}"
+    rest="${rest#*"${BASH_REMATCH[0]}"}"
+  done
+}
+
+# $1 minus $2, as newline separated lists.
+ListMinus() {
+  local zone out=""
+  while IFS= read -r zone; do
+    [[ -n "${zone}" ]] || continue
+    printf '%s\n' "$2" | grep -qxF -- "${zone}" || out+="${zone}"$'\n'
+  done <<<"$1"
+  printf '%s' "${out}"
+}
+
+# Reads the failed builds out of a packer run log. Sets:
+#   failed_builds   names, newline separated
+#   all_capacity    1 if there are failed builds and every one is InsufficientInstanceCapacity
+#   round_requested zones that failed this run
+#   round_listed    zones AWS says have capacity
+#   round_ice       the first capacity error text
+ParseFailures() {
+  local line name err
+  local re="Build '([^']+)' errored after [^:]+: (.*)$"
+  failed_builds="" all_capacity=1 round_requested="" round_listed="" round_ice=""
+  while IFS= read -r line; do
+    [[ "${line}" =~ ${re} ]] || continue
+    name="${BASH_REMATCH[1]}"
+    err="${BASH_REMATCH[2]}"
+    failed_builds+="${name}"$'\n'
+    if [[ "${err}" != *InsufficientInstanceCapacity* ]]; then
+      all_capacity=0
+      continue
+    fi
+    [[ -n "${round_ice}" ]] || round_ice="${err}"
+    if [[ "${err}" =~ you\ requested\ \(([^\)]*)\) ]]; then
+      round_requested+="$(ExtractZones "${BASH_REMATCH[1]}")"$'\n'
+    fi
+    if [[ "${err}" == *"choosing "* ]]; then
+      round_listed+="$(ExtractZones "${err#*choosing }")"$'\n'
+    fi
+  done <"$1"
+  [[ -n "${failed_builds}" ]] || all_capacity=0
+}
+
+# Packer picks a zone once, at random, before it launches anything, so a capacity error repeats
+# in the same zone for as long as the instance type is short there. On InsufficientInstanceCapacity
+# alone, rerun just the failed builds with the zones AWS says have capacity. The template filters
+# its subnets by that variable (a zone without a Packer subnet matches nothing and is ignored).
+PackerBuild() {
+  mkdir -p "${I_OUT_PATH}"
+  : >"${I_OUT_PATH}/${I_OUT_LOG}"
+
+  local run_log reruns=0 rc zone_csv="" failed_ever="" last_ice="" candidates region first
+  run_log="$(mktemp)"
+
+  BuildArgs "${I_ONLY}"
+  while true; do
+    rc=0
+    : >"${run_log}"
+    RunPacker "${zone_csv}" "${run_log}" || rc=$?
+    if [[ "${rc}" -eq 0 ]]; then
+      rm -f "${run_log}"
+      return 0
+    fi
+
+    ParseFailures "${run_log}"
+    [[ -z "${round_ice}" ]] || last_ice="${round_ice}"
+
+    if [[ "${all_capacity}" -ne 1 ]]; then
+      if [[ "${reruns}" -gt 0 ]]; then
+        echo "packer-build: giving up after ${reruns} zone rerun(s): the rerun failed for a reason other than capacity"
+        [[ -z "${last_ice}" ]] || echo "packer-build: last capacity error: ${last_ice}"
+      fi
+      rm -f "${run_log}"
+      return "${rc}"
+    fi
+
+    failed_ever="$(printf '%s\n%s\n' "${failed_ever}" "${round_requested}" | sed '/^$/d' | sort -u)"
+    # With no zone list in the error, any other zone of the region will do.
+    candidates="${round_listed}"
+    if [[ -z "${candidates}" ]]; then
+      first="$(printf '%s\n' "${round_requested}" | sed -n '1p')"
+      if [[ -n "${first}" ]]; then
+        region="${first%?}"
+        candidates="$(printf '%s\n' "${region}"{a,b,c,d,e,f})"
+      fi
+    fi
+    candidates="$(printf '%s\n%s\n' "${candidates}" "${failed_ever}" | sed '/^$/d' | sort -u)"
+    candidates="$(ListMinus "${candidates}" "${round_requested}")"
+
+    if [[ "${reruns}" -ge "${MAX_ZONE_RERUNS}" || -z "${candidates}" ]]; then
+      if [[ "${reruns}" -ge "${MAX_ZONE_RERUNS}" ]]; then
+        echo "packer-build: giving up after ${reruns} zone rerun(s): out of reruns"
+      else
+        echo "packer-build: giving up after ${reruns} zone rerun(s): no other zone to try"
+      fi
+      echo "packer-build: last capacity error: ${last_ice}"
+      rm -f "${run_log}"
+      return "${rc}"
+    fi
+
+    reruns=$((reruns + 1))
+    zone_csv="$(printf '%s\n' "${candidates}" | paste -sd, -)"
+    echo "packer-build: capacity error, rerun ${reruns}/${MAX_ZONE_RERUNS} of $(printf '%s' "${failed_builds}" | paste -sd, -) in ${zone_csv}"
+    BuildArgs "$(printf '%s' "${failed_builds}" | paste -sd, -)"
+  done
 }
 
 if [[ -z "${BUILDOMAT_SOURCE_ONLY:-}" ]]; then
