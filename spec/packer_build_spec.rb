@@ -42,10 +42,18 @@ RSpec.describe 'packer_build.sh (behavioral)' do
       FileUtils.mkdir_p(File.join(root, 'packer'))
       stub = File.join(root, 'packer', 'packer')
       # One argv entry per line, so a split or merged arg is visible.
-      File.write(stub, <<~BASH)
+      # A call replays scenario/<n>.out and exits with scenario/<n>.rc when those exist.
+      File.write(stub, <<~'BASH')
         #!/usr/bin/env bash
+        dir="$(dirname "$0")"
+        n=$(($(cat "$dir/calls" 2>/dev/null || echo 0) + 1))
+        echo "$n" >"$dir/calls"
+        echo "CALL:$n"
         for a in "$@"; do echo "ARG:$a"; done
         echo "PACKER_LOG:$PACKER_LOG"
+        echo "ZONES:${PKR_VAR_availability_zone-unset}"
+        [[ -f "$dir/scenario/$n.out" ]] && cat "$dir/scenario/$n.out"
+        if [[ -f "$dir/scenario/$n.rc" ]]; then exit "$(cat "$dir/scenario/$n.rc")"; fi
         exit "${FAKE_PACKER_EXIT:-0}"
       BASH
       FileUtils.chmod(0o755, stub)
@@ -64,7 +72,33 @@ RSpec.describe 'packer_build.sh (behavioral)' do
     Open3.capture3(env(extra), 'bash', '-eo', 'pipefail', '-c', script)
   end
 
+  # Every call's args (ARG: lines), split on the CALL: marker the stub prints.
+  def calls(stdout) = stdout.split(/^CALL:\d+$/).drop(1).map { |c| c.scan(/^ARG:(.*)$/).flatten }
+  def zones(stdout) = stdout.scan(/^ZONES:(.*)$/).flatten
+
   def argv(stdout) = stdout.scan(/^ARG:(.*)$/).flatten
+
+  # What call n prints and exits with.
+  def script_call(n, out: '', rc: 1, finished: true)
+    FileUtils.mkdir_p(File.join(@root, 'packer', 'scenario'))
+    out += "==> Wait completed after 1 minute 2 seconds\n" if finished
+    File.write(File.join(@root, 'packer', 'scenario', "#{n}.out"), out)
+    File.write(File.join(@root, 'packer', 'scenario', "#{n}.rc"), rc.to_s)
+  end
+
+  # The line packer prints for a build that hit InsufficientInstanceCapacity, as in debian13_base job 1674.
+  def ice(build, zone, listed)
+    "2026-11-24T21:28:57Z: Build 'amazon-ebs.debian_#{build}' errored after 59 seconds 245 milliseconds: " \
+      'Error launching source instance: InsufficientInstanceCapacity: We currently do not have sufficient ' \
+      "m8g.xlarge capacity in the Availability Zone you requested (#{zone}). Our system will be working on " \
+      'provisioning additional capacity. You can currently get m8g.xlarge capacity by not specifying an ' \
+      "Availability Zone in your request or choosing #{listed.join(', ')}.\n"
+  end
+
+  def other_error(build)
+    "2026-11-24T21:28:57Z: Build 'amazon-ebs.debian_#{build}' errored after 3 seconds 1 milliseconds: " \
+      "Script exited with non-zero exit status: 1. Allowed exit codes are: [0]\n"
+  end
 
   it 'passes the base args and path when no only/except/var is set' do
     stdout, _, status = run_step
@@ -107,5 +141,105 @@ RSpec.describe 'packer_build.sh (behavioral)' do
   it 'fails the step when packer fails' do
     _, _, status = run_step('FAKE_PACKER_EXIT' => '1')
     expect(status).not_to be_success
+  end
+
+  describe 'rerunning on InsufficientInstanceCapacity' do
+    let(:zones_listed) { %w[us-east-1b us-east-1c us-east-1d us-east-1f] }
+
+    it 'reruns only the failed build with the zones AWS lists, and succeeds' do
+      script_call(1, out: ice('arm64', 'us-east-1a', zones_listed))
+      stdout, _, status = run_step('I_ONLY' => 'amazon-ebs.*', 'I_EXCEPT' => 'vagrant.*', 'I_VAR' => 'region=us-east-1')
+
+      expect(status).to be_success
+      first, rerun = calls(stdout)
+      expect(first).to eq(['build', '-color=false', '-timestamp-ui', '-only=amazon-ebs.*', '-except=vagrant.*',
+                           '-var', 'region=us-east-1', 'packer'])
+      expect(rerun).to eq(['build', '-color=false', '-timestamp-ui', '-only=amazon-ebs.debian_arm64',
+                           '-except=vagrant.*', '-var', 'region=us-east-1', 'packer'])
+      expect(zones(stdout)).to eq(['unset', 'us-east-1b,us-east-1c,us-east-1d,us-east-1f'])
+    end
+
+    it 'reruns every build that hit capacity' do
+      script_call(1, out: ice('arm64', 'us-east-1a', zones_listed) + ice('x86_64', 'us-east-1a', zones_listed))
+      stdout, = run_step
+      expect(calls(stdout).last).to include('-only=amazon-ebs.debian_arm64,amazon-ebs.debian_x86_64')
+    end
+
+    it 'fails on the first try for a non-capacity error' do
+      script_call(1, out: other_error('arm64'))
+      stdout, _, status = run_step
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(1)
+    end
+
+    it 'does not rerun when a capacity error comes with another failure' do
+      script_call(1, out: ice('arm64', 'us-east-1a', zones_listed) + other_error('x86_64'))
+      stdout, _, status = run_step
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(1)
+    end
+
+    it 'does not rerun when a build failed to start, so a rerun could not make it' do
+      script_call(1, out: "Error: 1 error(s) occurred:\n* communicator type is invalid\n" + ice('arm64', 'us-east-1a', zones_listed))
+      stdout, _, status = run_step
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(1)
+    end
+
+    it 'does not rerun when packer stopped before it finished waiting on the builds' do
+      script_call(1, out: ice('arm64', 'us-east-1a', zones_listed), finished: false)
+      stdout, _, status = run_step
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(1)
+    end
+
+    it 'bounces between our two zones for all three reruns, then gives up showing the capacity error' do
+      script_call(1, out: ice('arm64', 'us-east-1a', zones_listed))
+      # Both of our zones are short, so AWS lists only zones we have no subnet in.
+      script_call(2, out: ice('arm64', 'us-east-1b', %w[us-east-1c us-east-1d us-east-1f]))
+      script_call(3, out: ice('arm64', 'us-east-1a', %w[us-east-1c us-east-1d us-east-1f]))
+      script_call(4, out: ice('arm64', 'us-east-1b', %w[us-east-1c us-east-1d us-east-1f]))
+      stdout, _, status = run_step
+
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(4)
+      # Each rerun may use every zone seen except the one that just failed.
+      expect(zones(stdout)).to eq(['unset', 'us-east-1b,us-east-1c,us-east-1d,us-east-1f',
+                                   'us-east-1a,us-east-1c,us-east-1d,us-east-1f',
+                                   'us-east-1b,us-east-1c,us-east-1d,us-east-1f'])
+      expect(stdout).to include('packer-build: giving up after 3 zone rerun(s)')
+      expect(stdout.lines.last).to include('InsufficientInstanceCapacity')
+    end
+
+    it 'shows the capacity error when a rerun fails for another reason' do
+      script_call(1, out: ice('arm64', 'us-east-1a', zones_listed))
+      script_call(2, out: "Error: No Subnets was found matching filters\n" + other_error('arm64'))
+      stdout, _, status = run_step
+
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(2)
+      expect(stdout.lines.last).to include('InsufficientInstanceCapacity')
+    end
+
+    it 'falls back to the other zones of the region when the error lists none' do
+      line = ice('arm64', 'us-east-1c', []).sub(' or choosing .', '.')
+      script_call(1, out: line)
+      stdout, = run_step
+      expect(zones(stdout).last).to eq('us-east-1a,us-east-1b,us-east-1d,us-east-1e,us-east-1f')
+    end
+
+    it 'gives up when no other zone is left' do
+      script_call(1, out: ice('arm64', 'us-east-1a', []).sub(' or choosing .', '.').sub('(us-east-1a)', '(unknown)'))
+      stdout, _, status = run_step
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(1)
+      expect(stdout).to include('no other zone to try')
+    end
+
+    it 'keeps every attempt in the build log' do
+      script_call(1, out: ice('arm64', 'us-east-1a', zones_listed))
+      run_step
+      expect(File.read(File.join(@out_path, 'build.log')).scan('CALL:').length).to eq(2)
+    end
   end
 end
