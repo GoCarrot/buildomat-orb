@@ -79,8 +79,9 @@ RSpec.describe 'packer_build.sh (behavioral)' do
   def argv(stdout) = stdout.scan(/^ARG:(.*)$/).flatten
 
   # What call n prints and exits with.
-  def script_call(n, out: '', rc: 1)
+  def script_call(n, out: '', rc: 1, finished: true)
     FileUtils.mkdir_p(File.join(@root, 'packer', 'scenario'))
+    out += "==> Wait completed after 1 minute 2 seconds\n" if finished
     File.write(File.join(@root, 'packer', 'scenario', "#{n}.out"), out)
     File.write(File.join(@root, 'packer', 'scenario', "#{n}.rc"), rc.to_s)
   end
@@ -178,6 +179,20 @@ RSpec.describe 'packer_build.sh (behavioral)' do
       expect(calls(stdout).length).to eq(1)
     end
 
+    it 'does not rerun when a build failed to start, so a rerun could not make it' do
+      script_call(1, out: "Error: 1 error(s) occurred:\n* communicator type is invalid\n" + ice('arm64', 'us-east-1a', zones_listed))
+      stdout, _, status = run_step
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(1)
+    end
+
+    it 'does not rerun when packer stopped before it finished waiting on the builds' do
+      script_call(1, out: ice('arm64', 'us-east-1a', zones_listed), finished: false)
+      stdout, _, status = run_step
+      expect(status).not_to be_success
+      expect(calls(stdout).length).to eq(1)
+    end
+
     it 'fails without rerunning when packer fails and names no build' do
       script_call(1, out: "Error: Unsupported argument\n")
       stdout, _, status = run_step
@@ -187,9 +202,10 @@ RSpec.describe 'packer_build.sh (behavioral)' do
 
     it 'bounces between our two zones for all three reruns, then gives up showing the capacity error' do
       script_call(1, out: ice('arm64', 'us-east-1a', zones_listed))
-      script_call(2, out: ice('arm64', 'us-east-1b', %w[us-east-1a us-east-1c us-east-1d us-east-1f]))
-      script_call(3, out: ice('arm64', 'us-east-1a', zones_listed))
-      script_call(4, out: ice('arm64', 'us-east-1b', %w[us-east-1a us-east-1c us-east-1d us-east-1f]))
+      # Both of our zones are short, so AWS lists only zones we have no subnet in.
+      script_call(2, out: ice('arm64', 'us-east-1b', %w[us-east-1c us-east-1d us-east-1f]))
+      script_call(3, out: ice('arm64', 'us-east-1a', %w[us-east-1c us-east-1d us-east-1f]))
+      script_call(4, out: ice('arm64', 'us-east-1b', %w[us-east-1c us-east-1d us-east-1f]))
       stdout, _, status = run_step
 
       expect(status).not_to be_success

@@ -114,7 +114,7 @@ ListMinus() {
 
 # Reads the failed builds out of a packer run log. Sets:
 #   failed_builds   names, newline separated
-#   all_capacity    1 if there are failed builds and every one is InsufficientInstanceCapacity
+#   all_capacity    1 if packer ran to the end with no error but failed builds, all of them InsufficientInstanceCapacity
 #   round_requested zones that failed this run
 #   round_listed    zones AWS says have capacity
 #   round_ice       the first capacity error text
@@ -140,6 +140,10 @@ ParseFailures() {
     fi
   done <"$1"
   [[ -n "${failed_builds}" ]] || all_capacity=0
+  # A build that never started (or packer dying early) leaves no "errored after" line, so a rerun
+  # of just what failed could go green with that build never made. Only trust a run that finished.
+  grep -q '^==> Wait completed' "$1" || all_capacity=0
+  ! grep -q '^Error:' "$1" || all_capacity=0
 }
 
 # Packer picks a zone once, at random, before it launches anything, so a capacity error repeats
