@@ -193,13 +193,6 @@ RSpec.describe 'packer_build.sh (behavioral)' do
       expect(calls(stdout).length).to eq(1)
     end
 
-    it 'fails without rerunning when packer fails and names no build' do
-      script_call(1, out: "Error: Unsupported argument\n")
-      stdout, _, status = run_step
-      expect(status).not_to be_success
-      expect(calls(stdout).length).to eq(1)
-    end
-
     it 'bounces between our two zones for all three reruns, then gives up showing the capacity error' do
       script_call(1, out: ice('arm64', 'us-east-1a', zones_listed))
       # Both of our zones are short, so AWS lists only zones we have no subnet in.

@@ -95,11 +95,7 @@ RunPacker() {
 
 # Prints each AWS zone name (us-east-1b) found in $1, one per line.
 ExtractZones() {
-  local rest="$1"
-  while [[ "${rest}" =~ ([a-z]{2}-[a-z]+-[0-9][a-z]) ]]; do
-    printf '%s\n' "${BASH_REMATCH[1]}"
-    rest="${rest#*"${BASH_REMATCH[0]}"}"
-  done
+  grep -oE '[a-z]{2}-[a-z]+-[0-9][a-z]' <<<"$1" || true
 }
 
 # $1 minus $2, as newline separated lists.
@@ -140,16 +136,13 @@ ParseFailures() {
     fi
   done <"$1"
   [[ -n "${failed_builds}" ]] || all_capacity=0
-  # A build that never started (or packer dying early) leaves no "errored after" line, so a rerun
-  # of just what failed could go green with that build never made. Only trust a run that finished.
+  # A build that never started prints no "errored after" line, so only trust a run that finished cleanly.
   grep -q '^==> Wait completed' "$1" || all_capacity=0
   ! grep -q '^Error:' "$1" || all_capacity=0
 }
 
-# Packer picks a zone once, at random, before it launches anything, so a capacity error repeats
-# in the same zone for as long as the instance type is short there. On InsufficientInstanceCapacity
-# alone, rerun just the failed builds with the zones AWS says have capacity. The template filters
-# its subnets by that variable (a zone without a Packer subnet matches nothing and is ignored).
+# On InsufficientInstanceCapacity alone, rerun just the failed builds with the zones AWS says have
+# capacity. The template filters its subnets by that variable, so zones without a Packer subnet drop out.
 PackerBuild() {
   mkdir -p "${I_OUT_PATH}"
   : >"${I_OUT_PATH}/${I_OUT_LOG}"
