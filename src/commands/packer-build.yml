@@ -61,6 +61,13 @@ parameters:
 
 steps:
   - run:
+      name: Add BOM collection to the template
+      working_directory: << parameters.packer_working_directory >>
+      environment:
+        I_PATH: << parameters.path >>
+        BOM_COLLECTOR: << include(scripts/bom_collect.sh) >>
+      command: << include(scripts/bom_inject.sh) >>
+  - run:
       name: Packer Build
       working_directory: << parameters.packer_working_directory >>
       environment:
@@ -79,6 +86,10 @@ steps:
   - store_artifacts:
       name: "Store log file"
       path: << parameters.out_path >>/<< parameters.out_log >>
+  - store_artifacts:
+      name: "Store image BOMs"
+      path: /tmp/teak-orb-bom/images
+      destination: bom
   - when:
       condition: << parameters.artifact_path >>
       steps:
