@@ -17,7 +17,6 @@
 require 'fileutils'
 require 'open3'
 require 'tmpdir'
-require 'yaml'
 require_relative '../lib/script_harness'
 
 RSpec.describe 'bom_inject.sh' do
@@ -126,6 +125,14 @@ RSpec.describe 'bom_inject.sh' do
     expect(File.read(template)).to eq(surrogate)
   end
 
+  it 'leaves something in the artifact path on a surrogate build' do
+    File.write(template, "source \"amazon-ebssurrogate\" \"debian\" {\n}\n")
+    _out, err, status = inject
+
+    expect(status).to be_success, err
+    expect(File.read(File.join(@work, 'images', 'skipped.txt'))).to include('no BOM')
+  end
+
   {
     'has no cleanup comment' => [TEMPLATE.sub(/^  # Clean up.*\n/, ''), /found 0/],
     'has two cleanup comments' => [TEMPLATE + "# Clean up the server so we can pretend again\n", /found 2/],
@@ -146,17 +153,5 @@ RSpec.describe 'bom_inject.sh' do
 
     expect(status).not_to be_success
     expect(err).to include('no packer template')
-  end
-
-  it 'runs before the build in packer-build, which stores what it downloads' do
-    command = YAML.safe_load_file(File.join(ScriptHarness::SCRIPTS_DIR, '..', 'commands', 'packer-build.yml'))
-    runs = command['steps'].filter_map { |step| step['run'] if step.is_a?(Hash) }
-    stored = command['steps'].filter_map { |step| step.dig('store_artifacts', 'path') if step.is_a?(Hash) }
-
-    expect(runs.first['command']).to eq('<< include(scripts/bom_inject.sh) >>')
-    expect(runs.first['environment']['BOM_COLLECTOR']).to eq('<< include(scripts/bom_collect.sh) >>')
-    expect(runs.first['environment']).not_to have_key('BOM_WORK_DIR')
-    expect(SCRIPT).to include('BOM_WORK_DIR="${BOM_WORK_DIR:-/tmp/teak-orb-bom}"')
-    expect(stored).to include('/tmp/teak-orb-bom/images')
   end
 end

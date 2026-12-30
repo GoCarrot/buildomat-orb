@@ -31,6 +31,18 @@ RSpec.describe 'src/commands/packer-build.yml' do
   it 'pins the python interpreter so discovery cannot fall back to /usr/bin/python' do
     expect(build_env['ANSIBLE_PYTHON_INTERPRETER']).to eq('/usr/bin/python3')
   end
+
+  it 'adds the BOM collector before the build, and stores what it downloads' do
+    first_run = command['steps'].filter_map { |s| s['run'] }.first
+    stored = command['steps'].filter_map { |s| s.dig('store_artifacts', 'path') }
+    inject = File.read(File.join(ScriptHarness::SCRIPTS_DIR, 'bom_inject.sh'))
+
+    expect(first_run['command']).to eq('<< include(scripts/bom_inject.sh) >>')
+    expect(first_run['environment']['BOM_COLLECTOR']).to eq('<< include(scripts/bom_collect.sh) >>')
+    expect(first_run['environment']).not_to have_key('BOM_WORK_DIR')
+    expect(inject).to include('BOM_WORK_DIR="${BOM_WORK_DIR:-/tmp/teak-orb-bom}"')
+    expect(stored).to include('/tmp/teak-orb-bom/images')
+  end
 end
 
 RSpec.describe 'packer_build.sh (behavioral)' do

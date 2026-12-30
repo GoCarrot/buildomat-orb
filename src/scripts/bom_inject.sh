@@ -14,8 +14,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Adds bom_collect.sh ($BOM_COLLECTOR) to the packer template, just above its last cleanup,
-# so an image reports what's installed without its repo doing anything.
+# Adds bom_collect.sh ($BOM_COLLECTOR) to the packer template, just above its last cleanup.
 
 # BEGIN ExpandVars (copies kept identical by spec/expand_vars_spec.rb)
 # Expands $NAME and ${NAME} from the environment and nothing else: no command
@@ -48,7 +47,7 @@ Fail() {
   exit 1
 }
 
-# $1 is the file to write. source.name is packer's to expand.
+# source.name is packer's to expand.
 Provisioners() {
   cat >"$1" <<EOF
   # Added by teak/buildomat: collect this image's BOM.
@@ -79,10 +78,11 @@ BomInject() {
   fi
   [[ -f "${templates[0]}" ]] || Fail "no packer template at ${I_PATH}"
   rm -rf "${BOM_WORK_DIR}"
+  mkdir -p "${BOM_WORK_DIR}/images"
 
   # A surrogate build's running instance is the builder, not the image, so there's nothing to read.
   if grep -qE '^[[:space:]]*source[[:space:]]+"amazon-ebssurrogate"' "${templates[@]}"; then
-    echo "bom: ${I_PATH} is an amazon-ebssurrogate build, so no BOM"
+    echo "bom: ${I_PATH} is an amazon-ebssurrogate build, so no BOM" | tee "${BOM_WORK_DIR}/images/skipped.txt"
     return 0
   fi
 
@@ -95,7 +95,6 @@ BomInject() {
   grep -qE '^[[:space:]]*post-processor[[:space:]]+"manifest"' "${templates[@]}" ||
     Fail "${I_PATH} has no manifest post-processor, which names the AMI the BOM belongs to"
 
-  mkdir -p "${BOM_WORK_DIR}"
   printf '%s\n' "${BOM_COLLECTOR}" >"${BOM_WORK_DIR}/collect.sh"
   Provisioners "${BOM_WORK_DIR}/provisioners.hcl"
   awk -v block="${BOM_WORK_DIR}/provisioners.hcl" -v comment="${CLEANUP_COMMENT}" '
