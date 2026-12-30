@@ -128,6 +128,18 @@ RSpec.describe 'bom_collect.sh' do
     )
   end
 
+  it 'keeps going when a directory vanishes under the scan' do
+    gems
+    image_file('root/.nvm/versions/node/v22.17.1/bin/node')
+    # find walks on past a path that disappears, then exits 1.
+    stub('find', '/usr/bin/find "$@"; echo "find: gone: No such file or directory" >&2; exit 1')
+    _out, err, status = collect
+
+    expect(status).to be_success, err
+    expect(bom('gems.txt')).to include('fluentd-1.19.4')
+    expect(bom('node_versions.txt')).to include('22.17.1')
+  end
+
   it 'fails the build when it finds no gems' do
     _out, err, status = collect
 

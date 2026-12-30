@@ -35,11 +35,17 @@ CollectDebian() {
   [[ -s "${BOM_OUT}/debian_packages.txt" ]] || Fail "no Debian packages listed"
 }
 
+# Services are running, so directories can vanish mid-walk. find says so, walks on and exits 1,
+# which mustn't fail the build.
+ScanImage() {
+  find "${BOM_ROOT:-/}" -xdev "$@" || true
+}
+
 # Every directory with gems installed in it: each has a specifications/ dir. One inside
 # another's installed gems is a fixture that gem ships, not something installed.
 GemHomes() {
   local homes home other
-  homes=$(find "${BOM_ROOT:-/}" -xdev -type f -path '*/specifications/*.gemspec' | sed 's#/specifications/.*##' | sort -u)
+  homes=$(ScanImage -type f -path '*/specifications/*.gemspec' | sed 's#/specifications/.*##' | sort -u)
   while IFS= read -r home; do
     while IFS= read -r other; do
       [[ "${home}" != "${other}/gems/"* && "${home}" != "${other}/bundler/gems/"* ]] || continue 2
@@ -93,7 +99,7 @@ CollectRubies() {
 # Node from nvm. Debian's is in the package list already.
 CollectNodes() {
   local dir
-  find "${BOM_ROOT:-/}" -xdev -type d -path '*/.nvm/versions/node/v*' -prune | while IFS= read -r dir; do
+  ScanImage -type d -path '*/.nvm/versions/node/v*' -prune | while IFS= read -r dir; do
     echo "${dir#"${BOM_ROOT}"}/bin/node ${dir##*/v}"
   done >"${BOM_OUT}/node_versions.txt"
 }
