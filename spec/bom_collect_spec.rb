@@ -32,15 +32,6 @@ RSpec.describe 'bom_collect.sh' do
       stub('dpkg-query', <<~'SH')
         if [ "$2" = "-f" ]; then printf 'openssl\t3.5.0\nopenssl\t3.5.0\n'; else printf 'libssl3\t3.5.0\nopenssl\t3.5.0\n'; fi
       SH
-      # Lists what's in GEM_HOME, and only when GEM_PATH is kept to it too.
-      stub('gem', <<~'SH')
-        [ "$GEM_HOME" = "$GEM_PATH" ] || exit 1
-        for spec in "$GEM_HOME"/specifications/*.gemspec "$GEM_HOME"/specifications/default/*.gemspec; do
-          [ -f "$spec" ] || continue
-          name=$(basename "$spec" .gemspec)
-          echo "${name%-*} (${name##*-})"
-        done
-      SH
       stub('bundle', 'echo "  * from-$(basename "$PWD") (1.0.0)"')
       example.run
     end
@@ -67,6 +58,11 @@ RSpec.describe 'bom_collect.sh' do
     image_file('srv/app/vendor/bundle/ruby/3.3.0/specifications/rails-8.0.1.gemspec')
   end
 
+  # A second Ruby, with its own version of a default gem.
+  def second_ruby
+    image_file('usr/local/lib/ruby/gems/4.0.0/specifications/default/json-2.18.3.gemspec')
+  end
+
   def collect
     env = { 'BOM_ROOT' => @root, 'BOM_OUT' => @out, 'PATH' => "#{@bin}:#{ENV.fetch('PATH')}" }
     Open3.capture3(env, 'bash', COLLECT)
@@ -78,6 +74,7 @@ RSpec.describe 'bom_collect.sh' do
 
   it 'lists every gem home on the image, not the fixtures a gem ships' do
     gems
+    second_ruby
     image_file('opt/fluent/gems/fluentd-1.19.4/test/fixture/specifications/fake-9.9.9.gemspec')
     image_file('srv/app/vendor/bundle/ruby/3.3.0/bundler/gems/git-abc123/spec/specifications/fake-9.9.9.gemspec')
     _out, err, status = collect
@@ -85,13 +82,15 @@ RSpec.describe 'bom_collect.sh' do
     expect(status).to be_success, err
     expect(bom('gems.txt')).to eq(<<~TXT)
       # /opt/fluent
-      fluentd (1.19.4)
+      fluentd-1.19.4
       # /opt/teak-configurator
-      config_o_mat (0.5.11)
+      config_o_mat-0.5.11
       # /srv/app/vendor/bundle/ruby/3.3.0
-      rails (8.0.1)
+      rails-8.0.1
       # /usr/lib/ruby/gems/3.3.0
-      json (2.6.3)
+      default/json-2.6.3
+      # /usr/local/lib/ruby/gems/4.0.0
+      default/json-2.18.3
     TXT
   end
 

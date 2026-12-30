@@ -48,16 +48,20 @@ GemHomes() {
   done <<<"${homes}"
 }
 
-# A plain `gem list` only sees one Ruby's GEM_PATH, which misses fluentd and config_o_mat.
+# Read off disk: `gem list` adds the default gems of the Ruby running it to whatever home it's pointed at.
 CollectGems() {
-  local homes home
+  local homes home spec
   homes=$(GemHomes)
   while IFS= read -r home; do
     [[ -n "${home}" ]] || continue
     echo "# ${home#"${BOM_ROOT}"}"
-    GEM_HOME="${home}" GEM_PATH="${home}" gem list --local </dev/null
+    for spec in "${home}"/specifications/*.gemspec "${home}"/specifications/default/*.gemspec; do
+      [[ -e "${spec}" ]] || continue
+      spec="${spec#"${home}/specifications/"}"
+      echo "${spec%.gemspec}"
+    done
   done <<<"${homes}" >"${BOM_OUT}/gems.txt"
-  grep -q ' (' "${BOM_OUT}/gems.txt" || Fail "no gems listed"
+  grep -qv '^#' "${BOM_OUT}/gems.txt" || Fail "no gems listed"
 }
 
 # Debian's own Ruby, without ruby-bundler, only has a versioned name (bundle3.3).
