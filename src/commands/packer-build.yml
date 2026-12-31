@@ -59,6 +59,14 @@ parameters:
     description: "The directory packer should be run in, relative to the base directory of the project."
     type: string
 
+  enforce_bom:
+    type: boolean
+    default: false
+    description: >
+      Fail the build if an AMI it made has no BOM, or if it left none at all. The image build leaves
+      them at manifests/bom/debian_<arch>.tar.gz beside the template, <arch> being the manifest's
+      custom_data.arch (x86_64 or arm64 in our templates).
+
 steps:
   - run:
       name: Packer Build
@@ -84,3 +92,11 @@ steps:
       steps:
         - store_artifacts:
             path: << parameters.artifact_path >>
+  - run:
+      name: Publish image BOMs
+      working_directory: << parameters.packer_working_directory >>
+      environment:
+        I_PATH: << parameters.path >>
+        I_VAR: << parameters.var >>
+        I_ENFORCE_BOM: << parameters.enforce_bom >>
+      command: << include(scripts/bom_publish.sh) >>

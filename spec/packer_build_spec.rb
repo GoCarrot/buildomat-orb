@@ -31,6 +31,25 @@ RSpec.describe 'src/commands/packer-build.yml' do
   it 'pins the python interpreter so discovery cannot fall back to /usr/bin/python' do
     expect(build_env['ANSIBLE_PYTHON_INTERPRETER']).to eq('/usr/bin/python3')
   end
+
+  it 'publishes the BOMs after the build, with the vars it built with' do
+    runs = command['steps'].filter_map { |s| s['run'] }
+    publish = runs.find { |r| r['command'] == '<< include(scripts/bom_publish.sh) >>' }
+
+    expect(runs.index(publish)).to be > runs.index { |r| r['name'] == 'Packer Build' }
+    expect(publish['environment']).to eq('I_PATH' => '<< parameters.path >>', 'I_VAR' => '<< parameters.var >>',
+                                         'I_ENFORCE_BOM' => '<< parameters.enforce_bom >>')
+    expect(publish['working_directory']).to eq('<< parameters.packer_working_directory >>')
+  end
+
+  it 'gets enforce_bom from the job' do
+    job = YAML.safe_load_file(File.expand_path('../src/jobs/packer-build.yml', __dir__))
+    step = job['steps'].grep(Hash).filter_map { |s| s['packer-build'] }.first
+
+    expect(job.dig('parameters', 'enforce_bom', 'default')).to be(false)
+    expect(command.dig('parameters', 'enforce_bom', 'default')).to be(false)
+    expect(step['enforce_bom']).to eq('<< parameters.enforce_bom >>')
+  end
 end
 
 RSpec.describe 'packer_build.sh (behavioral)' do
@@ -53,6 +72,7 @@ RSpec.describe 'packer_build.sh (behavioral)' do
         echo "PACKER_LOG:$PACKER_LOG"
         echo "ZONES:${PKR_VAR_availability_zone-unset}"
         [[ -f "$dir/scenario/$n.out" ]] && cat "$dir/scenario/$n.out"
+        [[ -f "$dir/scenario/$n.sh" ]] && bash "$dir/scenario/$n.sh"
         if [[ -f "$dir/scenario/$n.rc" ]]; then exit "$(cat "$dir/scenario/$n.rc")"; fi
         exit "${FAKE_PACKER_EXIT:-0}"
       BASH
@@ -98,6 +118,38 @@ RSpec.describe 'packer_build.sh (behavioral)' do
   def other_error(build)
     "2026-11-24T21:28:57Z: Build 'amazon-ebs.debian_#{build}' errored after 3 seconds 1 milliseconds: " \
       "Script exited with non-zero exit status: 1. Allowed exit codes are: [0]\n"
+  end
+
+  # What the publish step reads, as a build writes it.
+  def left_behind(name) = File.join(@root, 'packer', 'manifests', name)
+
+  def writes(n, name)
+    FileUtils.mkdir_p(File.join(@root, 'packer', 'scenario'))
+    File.write(File.join(@root, 'packer', 'scenario', "#{n}.sh"),
+               "mkdir -p '#{File.dirname(left_behind(name))}' && : >'#{left_behind(name)}'\n")
+  end
+
+  { 'the template directory' => 'packer', 'a template file' => 'packer/image.pkr.hcl' }.each do |form, path|
+    it "clears an earlier build's manifest and BOMs before building, given #{form}" do
+      FileUtils.mkdir_p(left_behind('bom'))
+      %w[packer-manifest.json bom/debian_old.tar.gz debian_arm64.txt].each { |f| File.write(left_behind(f), 'old') }
+      File.write(File.join(@root, 'packer', 'image.pkr.hcl'), '')
+      writes(1, 'bom/debian_arm64.tar.gz')
+      _out, err, status = run_step('I_PATH' => File.join(@root, path))
+
+      expect(status).to be_success, err
+      expect(Dir.glob('**/*.*', base: left_behind('.')).sort).to eq(%w[bom/debian_arm64.tar.gz debian_arm64.txt])
+    end
+  end
+
+  it "keeps the first run's BOM through a zone rerun" do
+    script_call(1, out: ice('arm64', 'us-east-1a', ['us-east-1b']))
+    writes(1, 'bom/debian_x86_64.tar.gz')
+    writes(2, 'bom/debian_arm64.tar.gz')
+    _out, err, status = run_step('I_PATH' => File.join(@root, 'packer'))
+
+    expect(status).to be_success, err
+    expect(Dir.children(left_behind('bom')).sort).to eq(%w[debian_arm64.tar.gz debian_x86_64.tar.gz])
   end
 
   it 'passes the base args and path when no only/except/var is set' do
