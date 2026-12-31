@@ -1,3 +1,27 @@
+## 0.1.21
+
+FEATURES:
+
+* `packer-build` command (and job): publishes the BOM an image build leaves in
+  `manifests/bom/<arch>/` beside the template. Each AMI's directory is uploaded as it is to
+  `s3://<bom bucket>/<ami id>/`, so anything secret has to be out of it already, and the AMI is then tagged
+  `ec2:SharedTag/Bom` with that URL, so accounts the AMI is shared with can find it. A build that leaves
+  none publishes nothing, and one that leaves a BOM for an arch none of its AMIs has fails. Publishing needs:
+  * A `manifest` post-processor writing `manifests/packer-manifest.json` beside the template, with
+    `custom_data.arch` matching the BOM's `<arch>` (`x86_64` or `arm64` in our templates, not Debian's
+    `amd64`).
+  * `region` in `var`.
+  * `build_account_canonical_slug` in `var`, naming the omat registry account your packer build builds
+    in. Your build has to respect it: only an AMI's owner can write the tag.
+  * A role and a bucket. `bom_role_param_name` (default `packer`) and `bom_bucket_param_name` (default
+    `config/ServerImages/bom_bucket`) name the SSM parameters under that account's prefix that say which,
+    on the command, the job and `generate-continue`.
+* `enforce_bom` on the `packer-build` command and job, and on `generate-continue`: fails a build that
+  made an AMI with no BOM. Off by default. A failed upload fails the build either way.
+
+A `manifests/packer-manifest.json` or `manifests/bom` left beside the template by an earlier build is
+removed before this one. The command now needs the AWS CLI, which the job already installs.
+
 ## 0.1.20
 
 FEATURES:

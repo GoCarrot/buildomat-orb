@@ -39,6 +39,9 @@ SetupEnv() {
   I_PACKER_ONLY=$(ExpandVars "${I_PACKER_ONLY}")
   I_PACKER_LOG=$(ExpandVars "${I_PACKER_LOG}")
   I_PACKER_PATH=$(ExpandVars "${I_PACKER_PATH}")
+  I_ENFORCE_BOM=$(ExpandVars "${I_ENFORCE_BOM}")
+  I_BOM_ROLE_PARAM_NAME=$(ExpandVars "${I_BOM_ROLE_PARAM_NAME}")
+  I_BOM_BUCKET_PARAM_NAME=$(ExpandVars "${I_BOM_BUCKET_PARAM_NAME}")
   I_TERRAFORM_VERSION=$(ExpandVars "${I_TERRAFORM_VERSION}")
   I_PLATFORM=$(ExpandVars "${I_PLATFORM}")
   I_PACKER_GITHUB_RELEASES_USER=$(ExpandVars "${I_PACKER_GITHUB_RELEASES_USER}")
@@ -56,6 +59,9 @@ SetupEnv() {
   echo "I_PACKER_ONLY"="${I_PACKER_ONLY}"
   echo "I_PACKER_LOG"="${I_PACKER_LOG}"
   echo "I_PACKER_PATH"="${I_PACKER_PATH}"
+  echo "I_ENFORCE_BOM"="${I_ENFORCE_BOM}"
+  echo "I_BOM_ROLE_PARAM_NAME"="${I_BOM_ROLE_PARAM_NAME}"
+  echo "I_BOM_BUCKET_PARAM_NAME"="${I_BOM_BUCKET_PARAM_NAME}"
   echo "I_TERRAFORM_VERSION"="${I_TERRAFORM_VERSION}"
   echo "I_PLATFORM"="${I_PLATFORM}"
   echo "I_PACKER_GITHUB_RELEASES_USER"="${I_PACKER_GITHUB_RELEASES_USER}"
@@ -103,6 +109,18 @@ GenerateContinue() {
     CONTEXTS='[]'
   fi
 
+  # Written only when set, so a pipeline pinned to an orb without the parameters still validates.
+  BOM_PARAMS=""
+  [[ -z "${I_BOM_ROLE_PARAM_NAME}" ]] || BOM_PARAMS+=$'\n    bom_role_param_name: '"\"${I_BOM_ROLE_PARAM_NAME}\""
+  [[ -z "${I_BOM_BUCKET_PARAM_NAME}" ]] || BOM_PARAMS+=$'\n    bom_bucket_param_name: '"\"${I_BOM_BUCKET_PARAM_NAME}\""
+
+  # Likewise written only when on.
+  # CircleCI may hand over a boolean parameter as true or 1.
+  ENFORCE_BOM=""
+  if [[ "${I_ENFORCE_BOM}" == "true" || "${I_ENFORCE_BOM}" == "1" ]]; then
+    ENFORCE_BOM=$'\n    enforce_bom: true'
+  fi
+
   # Suppress the error when read returns 1 because it encountered end of file
   set +e
   read -r -d '' TEMPLATE <<EOF
@@ -147,7 +165,7 @@ references:
     path: "${I_PACKER_PATH}"
     var: "region=<< pipeline.parameters.region >>,build_account_canonical_slug=<< pipeline.parameters.build_account_slug >>"
     except: "${I_PACKER_EXCEPT}"
-    only: "${I_PACKER_ONLY}"
+    only: "${I_PACKER_ONLY}"${ENFORCE_BOM}${BOM_PARAMS}
 
 parameters:
   run-apply:

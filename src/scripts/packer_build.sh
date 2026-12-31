@@ -144,6 +144,13 @@ ParseFailures() {
 # On InsufficientInstanceCapacity alone, rerun just the failed builds with the zones AWS says have
 # capacity. The template filters its subnets by that variable, so zones without a Packer subnet drop out.
 PackerBuild() {
+  # The publish step reads these, so an earlier build's mustn't be taken for this one's. Cleared
+  # before the first run only: a zone rerun keeps what the other builds left.
+  local template_dir="${I_PATH}"
+  [[ -d "${template_dir}" ]] || template_dir=$(dirname "${template_dir}")
+  rm -f "${template_dir}/manifests/packer-manifest.json"
+  rm -rf "${template_dir}/manifests/bom"
+
   mkdir -p "${I_OUT_PATH}"
   : >"${I_OUT_PATH}/${I_OUT_LOG}"
 

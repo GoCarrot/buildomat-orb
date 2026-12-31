@@ -35,7 +35,8 @@ RSpec.describe 'generate_continue.sh param expansion (behavioral)' do
       'I_TERRAFORM_VERSION' => '1.10.5', 'I_PLATFORM' => 'linux_amd64',
       'I_PACKER_GITHUB_RELEASES_USER' => 'hashicorp', 'I_PACKER_GPG_KEY_ID' => 'ID',
       'I_PACKER_GPG_KEYSERVER' => 'keys.example', 'I_CONTEXTS' => '', 'I_OUT_PATH' => @out_path,
-      'I_ORB' => 'teak/buildomat@0.1'
+      'I_ORB' => 'teak/buildomat@0.1', 'I_ENFORCE_BOM' => 'false',
+      'I_BOM_ROLE_PARAM_NAME' => '', 'I_BOM_BUCKET_PARAM_NAME' => ''
     }.merge(overrides)
     ScriptHarness.source('generate_continue.sh', 'SetupEnv; GenerateContinue', env: env, chdir: @dir)
   end
@@ -65,6 +66,44 @@ RSpec.describe 'generate_continue.sh param expansion (behavioral)' do
     expect(result.status).to be_success, result.stderr
     expect(references['TERRAFORM_VERSION']).to eq('1.16.4')
     expect(references.dig('approve_deploy_services', 'parameters', 'service_name')).to eq(%w[api worker])
+  end
+
+  it 'passes enforce_bom to packer builds only when it is on' do
+    expect(generate.status).to be_success
+    # Left out, a pipeline pinned to an orb without the parameter still validates.
+    expect(references['packer-build']).not_to have_key('enforce_bom')
+
+    %w[true 1].each do |on|
+      expect(generate('I_ENFORCE_BOM' => on).status).to be_success
+      expect(references.dig('packer-build', 'enforce_bom')).to be(true)
+    end
+  end
+
+  it "gets enforce_bom from the command's parameter" do
+    command = YAML.safe_load_file(File.expand_path('../src/commands/generate-continue.yml', __dir__))
+
+    expect(command.dig('parameters', 'enforce_bom', 'default')).to be(false)
+    expect(command['steps'].first.dig('run', 'environment', 'I_ENFORCE_BOM')).to eq('<< parameters.enforce_bom >>')
+  end
+
+  it 'passes where to publish BOMs to packer builds only when set' do
+    expect(generate.status).to be_success
+    expect(references['packer-build'].keys.grep(/\Abom_/)).to be_empty
+
+    result = generate('I_BOM_ROLE_PARAM_NAME' => 'bom-writer', 'I_BOM_BUCKET_PARAM_NAME' => 'config/Boms/bucket')
+    expect(result.status).to be_success, result.stderr
+    expect(references['packer-build']).to include(
+      'bom_role_param_name' => 'bom-writer', 'bom_bucket_param_name' => 'config/Boms/bucket'
+    )
+  end
+
+  it 'gets where to publish BOMs from the command, unset by default' do
+    command = YAML.safe_load_file(File.expand_path('../src/commands/generate-continue.yml', __dir__))
+
+    %w[bom_role_param_name bom_bucket_param_name].each do |name|
+      expect(command.dig('parameters', name, 'default')).to eq('')
+      expect(command['steps'].first.dig('run', 'environment', "I_#{name.upcase}")).to eq("<< parameters.#{name} >>")
+    end
   end
 
   it 'does not run shell syntax found in a param value' do

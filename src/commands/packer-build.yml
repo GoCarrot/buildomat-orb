@@ -59,6 +59,29 @@ parameters:
     description: "The directory packer should be run in, relative to the base directory of the project."
     type: string
 
+  enforce_bom:
+    type: boolean
+    default: false
+    description: >
+      Fail the build if an AMI it made has no BOM, or if it left none at all. The image build leaves
+      each in the directory manifests/bom/<arch>/ beside the template, <arch> being the manifest's
+      custom_data.arch (x86_64 or arm64 in our templates).
+
+  bom_role_param_name:
+    type: string
+    default: "packer"
+    description: >
+      BOMs are uploaded and AMIs tagged as the role whose ARN is in the SSM parameter
+      <build account prefix>/roles/<this>. The build account is the one var's
+      build_account_canonical_slug names, and your packer build has to build there: the role has to
+      own the AMIs to tag them, be able to write the bucket, and be assumable by the job.
+
+  bom_bucket_param_name:
+    type: string
+    default: "config/ServerImages/bom_bucket"
+    description: >
+      BOMs go to the bucket named in the SSM parameter <build account prefix>/<this>.
+
 steps:
   - run:
       name: Packer Build
@@ -84,3 +107,13 @@ steps:
       steps:
         - store_artifacts:
             path: << parameters.artifact_path >>
+  - run:
+      name: Publish image BOMs
+      working_directory: << parameters.packer_working_directory >>
+      environment:
+        I_PATH: << parameters.path >>
+        I_VAR: << parameters.var >>
+        I_ENFORCE_BOM: << parameters.enforce_bom >>
+        I_BOM_ROLE_PARAM_NAME: << parameters.bom_role_param_name >>
+        I_BOM_BUCKET_PARAM_NAME: << parameters.bom_bucket_param_name >>
+      command: << include(scripts/bom_publish.sh) >>
