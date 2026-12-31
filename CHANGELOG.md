@@ -1,3 +1,22 @@
+## 0.1.21
+
+FEATURES:
+
+* `packer-build` command (and job): publishes the BOM an image build leaves at
+  `manifests/bom/debian_<arch>.tar.gz` beside the template. Each AMI's goes to
+  `s3://<bom bucket>/<ami id>/` with the lockfiles and audit ignores at the checkout root, package server
+  credentials taken out, and the AMI is then tagged `ec2:SharedTag/Bom` with that URL, so accounts the
+  AMI is shared with can find it. A build that leaves none publishes nothing. Publishing needs:
+  * A `manifest` post-processor writing `manifests/packer-manifest.json` beside the template, with
+    `custom_data.arch` matching the BOM's `<arch>` (`x86_64` or `arm64` in our templates, not Debian's
+    `amd64`).
+  * `region` and `build_account_canonical_slug` in `var`.
+* `enforce_bom` on the `packer-build` command and job, and on `generate-continue`: fails a build that
+  made an AMI with no BOM. Off by default. A failed upload fails the build either way.
+
+A `manifests/packer-manifest.json` or `manifests/bom` left beside the template by an earlier build is
+removed before this one. The command now needs the AWS CLI, which the job already installs.
+
 ## 0.1.20
 
 FEATURES:

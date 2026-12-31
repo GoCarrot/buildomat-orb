@@ -48,6 +48,12 @@ parameters:
   packer_path:
     type: string
     default: '.'
+  enforce_bom:
+    type: boolean
+    default: false
+    description: >
+      Turns on enforce_bom for the generated packer builds, which fails one that leaves an AMI without
+      a BOM. The orb named in `orb` needs to have the parameter.
   terraform_version:
     type: string
     default: "1.8.5"
@@ -93,6 +99,7 @@ steps:
         I_PACKER_ONLY: << parameters.packer_only >>
         I_PACKER_LOG: << parameters.packer_log >>
         I_PACKER_PATH: << parameters.packer_path >>
+        I_ENFORCE_BOM: << parameters.enforce_bom >>
         I_TERRAFORM_VERSION: << parameters.terraform_version >>
         I_PLATFORM: << parameters.platform >>
         I_PACKER_GITHUB_RELEASES_USER: << parameters.packer_github_releases_user >>
