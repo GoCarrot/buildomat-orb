@@ -79,7 +79,8 @@ parameters:
     default: "packer"
     description: >
       BOMs are uploaded and AMIs tagged as the role whose ARN is in the SSM parameter
-      <account prefix>/roles/<this>. It has to be able to write the bucket and tag the AMIs.
+      <account prefix>/roles/<this>. It has to be in the account that owns the AMIs, the only one AWS
+      lets write ec2:SharedTag tags, be able to write the bucket, and be assumable by the job.
 
   bom_bucket_param_name:
     type: string

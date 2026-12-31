@@ -14,7 +14,7 @@ FEATURES:
   * A role and a bucket in an account in the omat registry. `bom_account_canonical_slug` (default:
     `build_account_canonical_slug` in `var`), `bom_role_param_name` (default `packer`) and
     `bom_bucket_param_name` (default `config/ServerImages/bom_bucket`) say which, on the command, the job
-    and `generate-continue`.
+    and `generate-continue`. The role has to be in the account that owns the AMIs.
 * `enforce_bom` on the `packer-build` command and job, and on `generate-continue`: fails a build that
   made an AMI with no BOM. Off by default. A failed upload fails the build either way.
 
