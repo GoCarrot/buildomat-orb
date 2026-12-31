@@ -64,7 +64,7 @@ parameters:
     default: false
     description: >
       Fail the build if an AMI it made has no BOM, or if it left none at all. The image build leaves
-      them at manifests/bom/debian_<arch>.tar.gz beside the template, <arch> being the manifest's
+      each in the directory manifests/bom/<arch>/ beside the template, <arch> being the manifest's
       custom_data.arch (x86_64 or arm64 in our templates).
 
 steps:

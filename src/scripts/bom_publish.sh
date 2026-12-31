@@ -14,9 +14,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# After a packer build: uploads each AMI's BOM (what the image build left at
-# manifests/bom/debian_<arch>.tar.gz beside the template, plus the repo's lockfiles and audit
-# ignores) and tags the AMI with where it went.
+# After a packer build: uploads each AMI's BOM, which is whatever the image build left in
+# manifests/bom/<arch>/ beside the template, and tags the AMI with where it went.
 
 # BEGIN ExpandVars (copies kept identical by spec/expand_vars_spec.rb)
 # Expands $NAME and ${NAME} from the environment and nothing else: no command
@@ -38,7 +37,6 @@ SetupEnv() {
   I_PATH=$(ExpandVars "${I_PATH}")
   I_VAR=$(ExpandVars "${I_VAR}")
   I_ENFORCE_BOM=$(ExpandVars "${I_ENFORCE_BOM}")
-  BOM_WORK_DIR="${BOM_WORK_DIR:-/tmp/teak-orb-bom}"
 
   echo "I_PATH"="${I_PATH}"
 }
@@ -86,44 +84,20 @@ AssumePackerRole() {
   export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 }
 
-# Found by name at the checkout root only: deeper lockfiles belong to tooling and vendored code.
-CollectRepo() {
-  local root file
-  root=$(git rev-parse --show-toplevel)
-  mkdir -p "$1"
-  for file in Gemfile.lock yarn.lock package-lock.json .bundler-audit.yml .yarnrc.yml; do
-    [[ ! -f "${root}/${file}" ]] || cp "${root}/${file}" "$1/"
-  done
-  # Carrot keeps its yarn audit ignores in package.json's scripts.
-  if [[ -f "$1/yarn.lock" || -f "$1/package-lock.json" ]]; then
-    [[ ! -f "${root}/package.json" ]] || cp "${root}/package.json" "$1/"
-  fi
-  StripCredentials "$1"
-}
-
-# Some lockfiles name a package server as https://<token>@host.
-StripCredentials() {
-  local file
-  for file in "$1"/* "$1"/.[!.]*; do
-    [[ -f "${file}" ]] || continue
-    # A value on the line below its key would survive the delete.
-    ! grep -qE "npmAuth(Token|Ident)[\"']?[[:space:]]*:[[:space:]]*([|>][0-9+-]*)?[[:space:]]*(#.*)?\$" "${file}" ||
-      Fail "a credential in ${file##*/} isn't on its key's line"
-    sed -E -e "s#(https?://)[^/@[:space:]\"']+@#\1#g" -e '/npmAuth(Token|Ident)/d' "${file}" >"${file}.clean"
-    mv "${file}.clean" "${file}"
-    ! grep -qE "https?://[^/[:space:]\"']*@" "${file}" || Fail "a credential survived in ${file##*/}"
-  done
-}
-
 BomPublish() {
-  local dir tarballs manifest amis ami_region ami arch tarball stage url missing=""
+  local dir boms manifest amis ami_region ami arch url missing="" found=()
 
   dir="${I_PATH}"
   [[ -d "${dir}" ]] || dir=$(dirname "${dir}")
+  boms="${dir}/manifests/bom"
+  # A directory with no file in it would upload nothing and still get its AMI tagged.
+  for arch in "${boms}"/*/; do
+    [[ -d "${arch}" && -n "$(find "${arch}" -type f -print -quit)" ]] || continue
+    found+=("$(basename "${arch}")")
+  done
   # Before anything else: an image that collects no BOM yet needs no manifest and no AWS access.
-  tarballs=("${dir}"/manifests/bom/debian_*.tar.gz)
-  if [[ ! -f "${tarballs[0]}" ]]; then
-    ! Enforcing || Fail "the build left no BOM in ${dir}/manifests/bom"
+  if [[ ${#found[@]} -eq 0 ]]; then
+    ! Enforcing || Fail "the build left no BOM in ${boms}"
     echo "bom: nothing to publish"
     return 0
   fi
@@ -134,30 +108,21 @@ BomPublish() {
   amis=$(jq -r '.builds[] | .custom_data.arch as $arch | .artifact_id | split(",")[] | split(":") + [$arch] | join(" ")' "${manifest}")
   [[ -n "${amis}" ]] || Fail "no AMI in ${manifest}"
   # A BOM that no AMI can take is misnamed, so that fails whatever enforce_bom says.
-  for tarball in "${tarballs[@]}"; do
-    arch="${tarball##*/debian_}"
-    arch="${arch%.tar.gz}"
-    [[ "${amis}"$'\n' == *" ${arch}"$'\n'* ]] || Fail "no AMI for ${tarball##*/} in ${manifest}"
+  for arch in "${found[@]}"; do
+    [[ "${amis}"$'\n' == *" ${arch}"$'\n'* ]] || Fail "no AMI for manifests/bom/${arch} in ${manifest}"
   done
 
   REGION=$(PackerVar region)
   AssumePackerRole
-  rm -rf "${BOM_WORK_DIR}/repo" "${BOM_WORK_DIR}/publish"
-  CollectRepo "${BOM_WORK_DIR}/repo"
 
   while read -r ami_region ami arch; do
-    tarball="${dir}/manifests/bom/debian_${arch}.tar.gz"
-    if [[ ! -f "${tarball}" ]]; then
+    if [[ " ${found[*]} " != *" ${arch} "* ]]; then
       echo "bom: no BOM for ${ami} (${arch})"
       missing="${missing} ${ami}"
       continue
     fi
-    stage="${BOM_WORK_DIR}/publish/${ami}"
-    mkdir -p "${stage}"
-    tar -xzf "${tarball}" -C "${stage}"
-    cp -R "${BOM_WORK_DIR}/repo" "${stage}/repo"
     url="s3://${BOM_BUCKET}/${ami}/"
-    aws s3 cp --recursive --region "${REGION}" "${stage}" "${url}" </dev/null
+    aws s3 cp --recursive --region "${REGION}" "${boms}/${arch}" "${url}" </dev/null
     # Tagged last, so a tag means the BOM is there.
     aws ec2 create-tags --region "${ami_region}" --resources "${ami}" --tags "Key=ec2:SharedTag/Bom,Value=${url}" </dev/null
   done <<<"${amis}"

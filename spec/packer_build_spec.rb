@@ -131,25 +131,25 @@ RSpec.describe 'packer_build.sh (behavioral)' do
 
   { 'the template directory' => 'packer', 'a template file' => 'packer/image.pkr.hcl' }.each do |form, path|
     it "clears an earlier build's manifest and BOMs before building, given #{form}" do
-      FileUtils.mkdir_p(left_behind('bom'))
-      %w[packer-manifest.json bom/debian_old.tar.gz debian_arm64.txt].each { |f| File.write(left_behind(f), 'old') }
+      FileUtils.mkdir_p(left_behind('bom/old'))
+      %w[packer-manifest.json bom/old/gems.txt debian_arm64.txt].each { |f| File.write(left_behind(f), 'old') }
       File.write(File.join(@root, 'packer', 'image.pkr.hcl'), '')
-      writes(1, 'bom/debian_arm64.tar.gz')
+      writes(1, 'bom/arm64/gems.txt')
       _out, err, status = run_step('I_PATH' => File.join(@root, path))
 
       expect(status).to be_success, err
-      expect(Dir.glob('**/*.*', base: left_behind('.')).sort).to eq(%w[bom/debian_arm64.tar.gz debian_arm64.txt])
+      expect(Dir.glob('**/*.*', base: left_behind('.')).sort).to eq(%w[bom/arm64/gems.txt debian_arm64.txt])
     end
   end
 
   it "keeps the first run's BOM through a zone rerun" do
     script_call(1, out: ice('arm64', 'us-east-1a', ['us-east-1b']))
-    writes(1, 'bom/debian_x86_64.tar.gz')
-    writes(2, 'bom/debian_arm64.tar.gz')
+    writes(1, 'bom/x86_64/gems.txt')
+    writes(2, 'bom/arm64/gems.txt')
     _out, err, status = run_step('I_PATH' => File.join(@root, 'packer'))
 
     expect(status).to be_success, err
-    expect(Dir.children(left_behind('bom')).sort).to eq(%w[debian_arm64.tar.gz debian_x86_64.tar.gz])
+    expect(Dir.children(left_behind('bom')).sort).to eq(%w[arm64 x86_64])
   end
 
   it 'passes the base args and path when no only/except/var is set' do

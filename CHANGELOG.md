@@ -2,12 +2,11 @@
 
 FEATURES:
 
-* `packer-build` command (and job): publishes the BOM an image build leaves at
-  `manifests/bom/debian_<arch>.tar.gz` beside the template. Each AMI's goes to
-  `s3://<bom bucket>/<ami id>/` with the lockfiles and audit ignores at the checkout root, package server
-  credentials taken out, and the AMI is then tagged `ec2:SharedTag/Bom` with that URL, so accounts the
-  AMI is shared with can find it. A build that leaves none publishes nothing, and one that leaves a BOM
-  for an arch none of its AMIs has fails. Publishing needs:
+* `packer-build` command (and job): publishes the BOM an image build leaves in
+  `manifests/bom/<arch>/` beside the template. Each AMI's directory is uploaded as it is to
+  `s3://<bom bucket>/<ami id>/`, so anything secret has to be out of it already, and the AMI is then tagged
+  `ec2:SharedTag/Bom` with that URL, so accounts the AMI is shared with can find it. A build that leaves
+  none publishes nothing, and one that leaves a BOM for an arch none of its AMIs has fails. Publishing needs:
   * A `manifest` post-processor writing `manifests/packer-manifest.json` beside the template, with
     `custom_data.arch` matching the BOM's `<arch>` (`x86_64` or `arm64` in our templates, not Debian's
     `amd64`).
