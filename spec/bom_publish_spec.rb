@@ -239,7 +239,10 @@ RSpec.describe 'bom_publish.sh' do
 
   {
     'the build left no manifest' => [-> { tarball('arm64') }, /no AMI to publish for/],
-    'the manifest names no AMI' => [-> { tarball('arm64') && manifest([]) }, /no AMI in/]
+    'the manifest names no AMI' => [-> { tarball('arm64') && manifest([]) }, /no AMI in/],
+    'a BOM is for an arch no AMI has' => [
+      -> { built('x86_64') && tarball('amd64') }, /no AMI for debian_amd64\.tar\.gz/
+    ]
   }.each do |problem, (setup, message)|
     it "fails the job when #{problem}" do
       instance_exec(&setup)

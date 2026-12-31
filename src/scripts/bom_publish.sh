@@ -133,6 +133,12 @@ BomPublish() {
   # artifact_id is region:ami, comma separated when an AMI is copied to other regions.
   amis=$(jq -r '.builds[] | .custom_data.arch as $arch | .artifact_id | split(",")[] | split(":") + [$arch] | join(" ")' "${manifest}")
   [[ -n "${amis}" ]] || Fail "no AMI in ${manifest}"
+  # A BOM that no AMI can take is misnamed, so that fails whatever enforce_bom says.
+  for tarball in "${tarballs[@]}"; do
+    arch="${tarball##*/debian_}"
+    arch="${arch%.tar.gz}"
+    [[ "${amis}"$'\n' == *" ${arch}"$'\n'* ]] || Fail "no AMI for ${tarball##*/} in ${manifest}"
+  done
 
   REGION=$(PackerVar region)
   AssumePackerRole
