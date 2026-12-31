@@ -35,7 +35,7 @@ RSpec.describe 'generate_continue.sh param expansion (behavioral)' do
       'I_TERRAFORM_VERSION' => '1.10.5', 'I_PLATFORM' => 'linux_amd64',
       'I_PACKER_GITHUB_RELEASES_USER' => 'hashicorp', 'I_PACKER_GPG_KEY_ID' => 'ID',
       'I_PACKER_GPG_KEYSERVER' => 'keys.example', 'I_CONTEXTS' => '', 'I_OUT_PATH' => @out_path,
-      'I_ORB' => 'teak/buildomat@0.1', 'I_ENFORCE_BOM' => 'false', 'I_BOM_ACCOUNT_CANONICAL_SLUG' => '',
+      'I_ORB' => 'teak/buildomat@0.1', 'I_ENFORCE_BOM' => 'false',
       'I_BOM_ROLE_PARAM_NAME' => '', 'I_BOM_BUCKET_PARAM_NAME' => ''
     }.merge(overrides)
     ScriptHarness.source('generate_continue.sh', 'SetupEnv; GenerateContinue', env: env, chdir: @dir)
@@ -90,19 +90,17 @@ RSpec.describe 'generate_continue.sh param expansion (behavioral)' do
     expect(generate.status).to be_success
     expect(references['packer-build'].keys.grep(/\Abom_/)).to be_empty
 
-    result = generate('I_BOM_ACCOUNT_CANONICAL_SLUG' => 'shared-services', 'I_BOM_ROLE_PARAM_NAME' => 'bom-writer',
-                      'I_BOM_BUCKET_PARAM_NAME' => 'config/Boms/bucket')
+    result = generate('I_BOM_ROLE_PARAM_NAME' => 'bom-writer', 'I_BOM_BUCKET_PARAM_NAME' => 'config/Boms/bucket')
     expect(result.status).to be_success, result.stderr
     expect(references['packer-build']).to include(
-      'bom_account_canonical_slug' => 'shared-services', 'bom_role_param_name' => 'bom-writer',
-      'bom_bucket_param_name' => 'config/Boms/bucket'
+      'bom_role_param_name' => 'bom-writer', 'bom_bucket_param_name' => 'config/Boms/bucket'
     )
   end
 
   it 'gets where to publish BOMs from the command, unset by default' do
     command = YAML.safe_load_file(File.expand_path('../src/commands/generate-continue.yml', __dir__))
 
-    %w[bom_account_canonical_slug bom_role_param_name bom_bucket_param_name].each do |name|
+    %w[bom_role_param_name bom_bucket_param_name].each do |name|
       expect(command.dig('parameters', name, 'default')).to eq('')
       expect(command['steps'].first.dig('run', 'environment', "I_#{name.upcase}")).to eq("<< parameters.#{name} >>")
     end

@@ -40,7 +40,6 @@ SetupEnv() {
   I_PACKER_LOG=$(ExpandVars "${I_PACKER_LOG}")
   I_PACKER_PATH=$(ExpandVars "${I_PACKER_PATH}")
   I_ENFORCE_BOM=$(ExpandVars "${I_ENFORCE_BOM}")
-  I_BOM_ACCOUNT_CANONICAL_SLUG=$(ExpandVars "${I_BOM_ACCOUNT_CANONICAL_SLUG}")
   I_BOM_ROLE_PARAM_NAME=$(ExpandVars "${I_BOM_ROLE_PARAM_NAME}")
   I_BOM_BUCKET_PARAM_NAME=$(ExpandVars "${I_BOM_BUCKET_PARAM_NAME}")
   I_TERRAFORM_VERSION=$(ExpandVars "${I_TERRAFORM_VERSION}")
@@ -61,7 +60,6 @@ SetupEnv() {
   echo "I_PACKER_LOG"="${I_PACKER_LOG}"
   echo "I_PACKER_PATH"="${I_PACKER_PATH}"
   echo "I_ENFORCE_BOM"="${I_ENFORCE_BOM}"
-  echo "I_BOM_ACCOUNT_CANONICAL_SLUG"="${I_BOM_ACCOUNT_CANONICAL_SLUG}"
   echo "I_BOM_ROLE_PARAM_NAME"="${I_BOM_ROLE_PARAM_NAME}"
   echo "I_BOM_BUCKET_PARAM_NAME"="${I_BOM_BUCKET_PARAM_NAME}"
   echo "I_TERRAFORM_VERSION"="${I_TERRAFORM_VERSION}"
@@ -113,8 +111,6 @@ GenerateContinue() {
 
   # Written only when set, so a pipeline pinned to an orb without the parameters still validates.
   BOM_PARAMS=""
-  [[ -z "${I_BOM_ACCOUNT_CANONICAL_SLUG}" ]] ||
-    BOM_PARAMS+=$'\n    bom_account_canonical_slug: '"\"${I_BOM_ACCOUNT_CANONICAL_SLUG}\""
   [[ -z "${I_BOM_ROLE_PARAM_NAME}" ]] || BOM_PARAMS+=$'\n    bom_role_param_name: '"\"${I_BOM_ROLE_PARAM_NAME}\""
   [[ -z "${I_BOM_BUCKET_PARAM_NAME}" ]] || BOM_PARAMS+=$'\n    bom_bucket_param_name: '"\"${I_BOM_BUCKET_PARAM_NAME}\""
 

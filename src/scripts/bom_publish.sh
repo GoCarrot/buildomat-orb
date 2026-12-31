@@ -37,7 +37,6 @@ SetupEnv() {
   I_PATH=$(ExpandVars "${I_PATH}")
   I_VAR=$(ExpandVars "${I_VAR}")
   I_ENFORCE_BOM=$(ExpandVars "${I_ENFORCE_BOM}")
-  I_BOM_ACCOUNT_CANONICAL_SLUG=$(ExpandVars "${I_BOM_ACCOUNT_CANONICAL_SLUG}")
   I_BOM_ROLE_PARAM_NAME=$(ExpandVars "${I_BOM_ROLE_PARAM_NAME}")
   I_BOM_BUCKET_PARAM_NAME=$(ExpandVars "${I_BOM_BUCKET_PARAM_NAME}")
 
@@ -71,10 +70,12 @@ SsmValue() {
 }
 
 # Switches to the role that may write BOMs and tag AMIs. The role's ARN and the bucket's name are
-# SSM parameters under the account's prefix. By default that's the role packer built as.
+# SSM parameters under the build account's prefix. By default that's the role packer built as.
+# The template has to build in the account var's build_account_canonical_slug names: only an AMI's
+# owner may write its shared tags.
 AssumeBomRole() {
   local slug account prefix role credentials
-  slug="${I_BOM_ACCOUNT_CANONICAL_SLUG:-$(PackerVar build_account_canonical_slug)}"
+  slug=$(PackerVar build_account_canonical_slug)
   account=$(SsmValue "/omat/account_registry/${slug}")
   prefix=$(jq -er .prefix <<<"${account}")
   role=$(SsmValue "${prefix}/roles/${I_BOM_ROLE_PARAM_NAME}")

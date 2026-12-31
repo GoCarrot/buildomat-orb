@@ -11,10 +11,11 @@ FEATURES:
     `custom_data.arch` matching the BOM's `<arch>` (`x86_64` or `arm64` in our templates, not Debian's
     `amd64`).
   * `region` in `var`.
-  * A role and a bucket in an account in the omat registry. `bom_account_canonical_slug` (default:
-    `build_account_canonical_slug` in `var`), `bom_role_param_name` (default `packer`) and
-    `bom_bucket_param_name` (default `config/ServerImages/bom_bucket`) say which, on the command, the job
-    and `generate-continue`. The role has to be in the account that owns the AMIs.
+  * `build_account_canonical_slug` in `var`, naming the omat registry account your packer build builds
+    in. Your build has to respect it: only an AMI's owner can write the tag.
+  * A role and a bucket. `bom_role_param_name` (default `packer`) and `bom_bucket_param_name` (default
+    `config/ServerImages/bom_bucket`) name the SSM parameters under that account's prefix that say which,
+    on the command, the job and `generate-continue`.
 * `enforce_bom` on the `packer-build` command and job, and on `generate-continue`: fails a build that
   made an AMI with no BOM. Off by default. A failed upload fails the build either way.
 
