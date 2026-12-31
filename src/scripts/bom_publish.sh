@@ -37,6 +37,9 @@ SetupEnv() {
   I_PATH=$(ExpandVars "${I_PATH}")
   I_VAR=$(ExpandVars "${I_VAR}")
   I_ENFORCE_BOM=$(ExpandVars "${I_ENFORCE_BOM}")
+  I_BOM_ACCOUNT_CANONICAL_SLUG=$(ExpandVars "${I_BOM_ACCOUNT_CANONICAL_SLUG}")
+  I_BOM_ROLE_PARAM_NAME=$(ExpandVars "${I_BOM_ROLE_PARAM_NAME}")
+  I_BOM_BUCKET_PARAM_NAME=$(ExpandVars "${I_BOM_BUCKET_PARAM_NAME}")
 
   echo "I_PATH"="${I_PATH}"
 }
@@ -67,15 +70,15 @@ SsmValue() {
   aws ssm get-parameter --region "${REGION}" --name "$1" --query Parameter.Value --output text
 }
 
-# Looked up the way the templates do it, then switched to the role packer built as: only it
-# may write BOMs and tag AMIs.
-AssumePackerRole() {
+# Switches to the role that may write BOMs and tag AMIs. The role's ARN and the bucket's name are
+# SSM parameters under the account's prefix. By default that's the role packer built as.
+AssumeBomRole() {
   local slug account prefix role credentials
-  slug=$(PackerVar build_account_canonical_slug)
+  slug="${I_BOM_ACCOUNT_CANONICAL_SLUG:-$(PackerVar build_account_canonical_slug)}"
   account=$(SsmValue "/omat/account_registry/${slug}")
   prefix=$(jq -er .prefix <<<"${account}")
-  role=$(SsmValue "${prefix}/roles/packer")
-  BOM_BUCKET=$(SsmValue "${prefix}/config/ServerImages/bom_bucket")
+  role=$(SsmValue "${prefix}/roles/${I_BOM_ROLE_PARAM_NAME}")
+  BOM_BUCKET=$(SsmValue "${prefix}/${I_BOM_BUCKET_PARAM_NAME}")
 
   credentials=$(aws sts assume-role --region "${REGION}" --role-arn "${role}" --role-session-name teak-orb-bom --query Credentials --output json)
   AWS_ACCESS_KEY_ID=$(jq -er .AccessKeyId <<<"${credentials}")
@@ -113,7 +116,7 @@ BomPublish() {
   done
 
   REGION=$(PackerVar region)
-  AssumePackerRole
+  AssumeBomRole
 
   while read -r ami_region ami arch; do
     if [[ " ${found[*]} " != *" ${arch} "* ]]; then

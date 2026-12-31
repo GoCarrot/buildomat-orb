@@ -47,10 +47,13 @@ RSpec.describe 'bom_publish.sh' do
       echo "${AWS_ACCESS_KEY_ID} $*" >>"$AWS_LOG"
       case "$*" in
         *account_registry/production-ci-cd*) echo '{"prefix":"/teak/server/prod"}' ;;
-        *"/teak/server/prod/roles/packer"*) echo 'arn:aws:iam::1:role/packer' ;;
-        *"/teak/server/prod/config/ServerImages/bom_bucket"*) echo 'teak-image-bom' ;;
+        *account_registry/shared-services*) echo '{"prefix":"/teak/server/shared"}' ;;
+        *"/prod/roles/packer "*|*"/shared/roles/packer "*) echo 'arn:aws:iam::1:role/packer' ;;
+        *"/prod/roles/bom-writer "*) echo 'arn:aws:iam::1:role/bom-writer' ;;
+        *"/prod/config/ServerImages/bom_bucket "*|*"/shared/config/ServerImages/bom_bucket "*) echo 'teak-image-bom' ;;
+        *"/prod/config/Boms/bucket "*) echo 'other-bom' ;;
         "sts assume-role"*) echo '{"AccessKeyId":"PACKER","SecretAccessKey":"s","SessionToken":"t"}' ;;
-        "s3 cp"*) [ -z "$UPLOAD_FAILS" ] || exit 1; to="$UPLOADS/${7#s3://teak-image-bom/}"; mkdir -p "$to" && cp -R "$6/." "$to" ;;
+        "s3 cp"*) [ -z "$UPLOAD_FAILS" ] || exit 1; to="$UPLOADS/${7#s3://*/}"; mkdir -p "$to" && cp -R "$6/." "$to" ;;
         "ec2 create-tags"*) ;;
         *) exit 1 ;;
       esac
@@ -81,6 +84,9 @@ RSpec.describe 'bom_publish.sh' do
   def publish(env: {})
     env = {
       'I_PATH' => 'packer', 'I_VAR' => VAR, 'I_ENFORCE_BOM' => 'false', 'AWS_LOG' => @log, 'UPLOADS' => @uploads,
+      # The parameters' defaults.
+      'I_BOM_ACCOUNT_CANONICAL_SLUG' => '', 'I_BOM_ROLE_PARAM_NAME' => 'packer',
+      'I_BOM_BUCKET_PARAM_NAME' => 'config/ServerImages/bom_bucket',
       'AWS_ACCESS_KEY_ID' => 'CIRCLE', 'PATH' => "#{@dir}/bin:#{ENV.fetch('PATH')}"
     }.merge(env)
     Open3.capture3(env, 'bash', '-eo', 'pipefail', '-c', PUBLISH, chdir: @repo)
@@ -167,6 +173,35 @@ RSpec.describe 'bom_publish.sh' do
 
     expect(status).not_to be_success
     expect(err).to include('no build_account_canonical_slug')
+  end
+
+  context 'when configured to publish somewhere else' do
+    before { built('arm64') }
+
+    it "reads the named account's parameters, without var naming an account" do
+      _out, err, status = publish(env: { 'I_BOM_ACCOUNT_CANONICAL_SLUG' => 'shared-services', 'I_VAR' => 'region=us-east-1' })
+
+      expect(status).to be_success, err
+      expect(calls.grep(/ssm get-parameter/).map { |c| c[/--name (\S+)/, 1] }).to eq(
+        %w[/omat/account_registry/shared-services /teak/server/shared/roles/packer
+           /teak/server/shared/config/ServerImages/bom_bucket]
+      )
+    end
+
+    it 'assumes the named role' do
+      _out, err, status = publish(env: { 'I_BOM_ROLE_PARAM_NAME' => 'bom-writer' })
+
+      expect(status).to be_success, err
+      expect(calls.grep(/sts assume-role/).first).to include('--role-arn arn:aws:iam::1:role/bom-writer ')
+    end
+
+    it 'uploads to the named bucket, and tags the AMI with it' do
+      _out, err, status = publish(env: { 'I_BOM_BUCKET_PARAM_NAME' => 'config/Boms/bucket' })
+
+      expect(status).to be_success, err
+      expect(calls.grep(/ s3 cp/).first).to end_with(' s3://other-bom/ami-arm64/')
+      expect(calls.grep(/create-tags/).first).to end_with('Value=s3://other-bom/ami-arm64/')
+    end
   end
 
   # An image that doesn't collect one yet, and a surrogate build, which has no manifest either.

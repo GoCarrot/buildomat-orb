@@ -38,8 +38,23 @@ RSpec.describe 'src/commands/packer-build.yml' do
 
     expect(runs.index(publish)).to be > runs.index { |r| r['name'] == 'Packer Build' }
     expect(publish['environment']).to eq('I_PATH' => '<< parameters.path >>', 'I_VAR' => '<< parameters.var >>',
-                                         'I_ENFORCE_BOM' => '<< parameters.enforce_bom >>')
+                                         'I_ENFORCE_BOM' => '<< parameters.enforce_bom >>',
+                                         'I_BOM_ACCOUNT_CANONICAL_SLUG' => '<< parameters.bom_account_canonical_slug >>',
+                                         'I_BOM_ROLE_PARAM_NAME' => '<< parameters.bom_role_param_name >>',
+                                         'I_BOM_BUCKET_PARAM_NAME' => '<< parameters.bom_bucket_param_name >>')
     expect(publish['working_directory']).to eq('<< parameters.packer_working_directory >>')
+  end
+
+  it 'gets where to publish from the job, which defaults as the command does' do
+    job = YAML.safe_load_file(File.expand_path('../src/jobs/packer-build.yml', __dir__))
+    step = job['steps'].grep(Hash).filter_map { |s| s['packer-build'] }.first
+
+    { 'bom_account_canonical_slug' => '', 'bom_role_param_name' => 'packer',
+      'bom_bucket_param_name' => 'config/ServerImages/bom_bucket' }.each do |name, default|
+      expect(command.dig('parameters', name, 'default')).to eq(default)
+      expect(job.dig('parameters', name, 'default')).to eq(default)
+      expect(step[name]).to eq("<< parameters.#{name} >>")
+    end
   end
 
   it 'gets enforce_bom from the job' do
