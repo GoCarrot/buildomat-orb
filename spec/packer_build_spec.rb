@@ -83,6 +83,7 @@ RSpec.describe 'packer_build.sh (behavioral)' do
         echo "CALL:$n"
         for a in "$@"; do echo "ARG:$a"; done
         echo "PACKER_LOG:$PACKER_LOG"
+        echo "BOM_BUILD:${BOM_BUILD_SERVICE-unset}|${BOM_BUILD_BRANCH-unset}|${BOM_BUILD_COMMIT-unset}"
         echo "ZONES:${PKR_VAR_availability_zone-unset}"
         [[ -f "$dir/scenario/$n.out" ]] && cat "$dir/scenario/$n.out"
         [[ -f "$dir/scenario/$n.sh" ]] && bash "$dir/scenario/$n.sh"
@@ -189,6 +190,11 @@ RSpec.describe 'packer_build.sh (behavioral)' do
     stdout, _, = run_step('I_EXCEPT' => 'vagrant.*', 'I_PACKER_LOG' => '1')
     expect(stdout).to include('packer build -color=false -timestamp-ui -except=vagrant.\\* packer')
     expect(stdout).to include('PACKER_LOG:1')
+  end
+
+  it "hands packer the build's service, branch and commit as BOM_BUILD_*, from CircleCI's variables" do
+    stdout, _, = run_step('CIRCLE_PROJECT_REPONAME' => 'debian13_root', 'CIRCLE_BRANCH' => 'feat/x', 'CIRCLE_SHA1' => 'a' * 40)
+    expect(stdout).to include("BOM_BUILD:debian13_root|feat/x|#{'a' * 40}")
   end
 
   it 'expands $NAME references in params' do

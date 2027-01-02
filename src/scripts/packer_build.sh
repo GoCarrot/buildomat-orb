@@ -77,7 +77,11 @@ BuildArgs() {
 # comma separated zones a rerun may use, empty for the first run. Returns packer's exit code.
 RunPacker() {
   local zone_csv="$1" run_log="$2"
-  local envs=("PACKER_LOG=${I_PACKER_LOG}")
+  # The build's service, branch and commit, for the BOM.
+  local envs=("PACKER_LOG=${I_PACKER_LOG}"
+    "BOM_BUILD_SERVICE=${CIRCLE_PROJECT_REPONAME-}"
+    "BOM_BUILD_BRANCH=${CIRCLE_BRANCH-}"
+    "BOM_BUILD_COMMIT=${CIRCLE_SHA1-}")
 
   # CircleCI doesn't render the args into the log for a script step; print them.
   printf 'packer build'
