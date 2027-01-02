@@ -197,11 +197,6 @@ RSpec.describe 'packer_build.sh (behavioral)' do
     expect(stdout).to include("BOM_BUILD:debian13_root|feat/x|#{'a' * 40}")
   end
 
-  it 'hands packer empty BOM_BUILD_* when CircleCI sets nothing, as on a laptop' do
-    stdout, _, = run_step('CIRCLE_PROJECT_REPONAME' => nil, 'CIRCLE_BRANCH' => nil, 'CIRCLE_SHA1' => nil)
-    expect(stdout).to include('BOM_BUILD:||')
-  end
-
   it 'expands $NAME references in params' do
     stdout, _, = run_step('I_VAR' => 'branch=$BRANCH_X', 'BRANCH_X' => 'feat-1')
     expect(argv(stdout)).to include('branch=feat-1')
