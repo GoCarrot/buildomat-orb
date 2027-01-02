@@ -77,8 +77,7 @@ BuildArgs() {
 # comma separated zones a rerun may use, empty for the first run. Returns packer's exit code.
 RunPacker() {
   local zone_csv="$1" run_log="$2"
-  # What built the image, for the BOM, under names that don't say which CI it was. Templates and roles read
-  # these, not CIRCLE_*.
+  # The build's service, branch and commit, for the BOM.
   local envs=("PACKER_LOG=${I_PACKER_LOG}"
     "BOM_BUILD_SERVICE=${CIRCLE_PROJECT_REPONAME-}"
     "BOM_BUILD_BRANCH=${CIRCLE_BRANCH-}"
