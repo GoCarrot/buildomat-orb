@@ -1,3 +1,12 @@
+## 0.1.22
+
+FEATURES:
+
+* `packer-build` command (and job): packer runs with `BOM_BUILD_SERVICE`, `BOM_BUILD_BRANCH` and
+  `BOM_BUILD_COMMIT` in its environment, from CircleCI's `CIRCLE_PROJECT_REPONAME`, `CIRCLE_BRANCH` and
+  `CIRCLE_SHA1` (empty where CircleCI sets nothing). The provisioners that write an image's BOM read these,
+  so none of them names the CI. A build that doesn't go through this step has to set them itself.
+
 ## 0.1.21
 
 FEATURES:
